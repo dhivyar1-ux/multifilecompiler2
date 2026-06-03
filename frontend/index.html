@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Java IDE</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/editor/editor.main.min.css">
+    <style>
+        body { display: flex; height: 100vh; margin: 0; font-family: sans-serif; overflow: hidden; }
+        #sidebar { width: 250px; background: #252526; color: white; display: flex; flex-direction: column; border-right: 1px solid #333; }
+        #editor-container { flex-grow: 1; height: 100vh; }
+        .sidebar-header { padding: 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+        #file-list { flex-grow: 1; overflow-y: auto; list-style: none; padding: 0; margin: 0; }
+        .file-item { padding: 10px 15px; cursor: pointer; border-bottom: 1px solid #2d2d2d; font-size: 14px; }
+        .file-item:hover { background: #2a2d2e; }
+        .file-item.active { background: #37373d; color: #007acc; font-weight: bold; }
+        #run-btn { background: #28a745; color: white; border: none; padding: 15px; cursor: pointer; font-weight: bold; }
+        #output-panel { position: absolute; bottom: 0; right: 0; width: calc(100% - 250px); height: 150px; background: #1e1e1e; color: #00ff00; border-top: 2px solid #333; padding: 10px; overflow-y: auto; font-family: monospace; z-index: 10; }
+        button.add-btn { background: #007acc; color: white; border: none; border-radius: 3px; cursor: pointer; padding: 2px 8px; }
+    </style>
+</head>
+<body>
+
+<div id="sidebar">
+    <div class="sidebar-header">
+        <span>PROJECT</span>
+        <button class="add-btn" onclick="addNewFile()">+ Add</button>
+    </div>
+    <ul id="file-list"></ul>
+    <button id="run-btn" onclick="runProject()">RUN PROJECT</button>
+</div>
+
+<div id="editor-container"></div>
+<div id="output-panel"><pre id="output">Output will appear here...</pre></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs/loader.min.js"></script>
+<script>
+    require.config({ paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.36.1/min/vs' }});
+    
+    let editor;
+    const models = {}; // Stores monaco models: { "Filename.java": model }
+    let currentFileName = "";
+
+    require(['vs/editor/editor.main'], function() {
+        editor = monaco.editor.create(document.getElementById('editor-container'), {
+            theme: 'vs-dark',
+            automaticLayout: true
+        });
+
+        // Initialize with one default file
+        addFileToProject("Main.java", "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello World\");\n    }\n}");
+    });
+
+    function addFileToProject(name, content) {
+        if (models[name]) { alert("File already exists!"); return; }
+        
+        // Create the model (the actual code buffer)
+        const model = monaco.editor.createModel(content, 'java');
+        models[name] = model;
+        
+        updateFileListView();
+        switchFile(name);
+    }
+
+    function addNewFile() {
+        const name = prompt("Enter file name (e.g., Utils.java):");
+        if (name && name.endsWith(".java")) {
+            addFileToProject(name, `public class ${name.replace('.java', '')} {\n\n}`);
+        } else if (name) {
+            alert("Please use .java extension");
+        }
+    }
+
+    function updateFileListView() {
+      const list = document.getElementById('file-list');
+      list.innerHTML = "";
+    
+      Object.keys(models).forEach(name => {
+          const li = document.createElement('li');
+          li.className = `file-item ${name === currentFileName ? 'active' : ''}`;
+        
+          // File Name Span
+          const nameSpan = document.createElement('span');
+          nameSpan.innerText = name;
+          nameSpan.onclick = () => switchFile(name);
+          li.appendChild(nameSpan);
+
+          // Delete Button (X)
+          if (name !== "Main.java") { // Prevent deleting the main entry point
+              const delBtn = document.createElement('button');
+              delBtn.innerText = "X";
+              delBtn.style.float = "right";
+              delBtn.style.background = "none";
+              delBtn.style.color = "red";
+              delBtn.style.border = "none";
+              delBtn.onclick = (e) => {
+                  e.stopPropagation();
+                 deleteFile(name);
+              };
+              li.appendChild(delBtn);
+          }
+
+          list.appendChild(li);
+      });
+    }
+
+    function deleteFile(name) {
+        if (confirm(`Delete ${name}?`)) {
+            models[name].dispose(); // Clean up Monaco memory
+            delete models[name];
+        
+            if (currentFileName === name) {
+                switchFile(Object.keys(models)[0]);
+            } else {
+                updateFileListView();
+            }
+        }
+    }
+
+    function switchFile(name) {
+        currentFileName = name;
+        editor.setModel(models[name]);
+        updateFileListView();
+    }
+
+    async function runProject() {
+        const outputBox = document.getElementById('output');
+        outputBox.innerText = "Compiling...";
+
+        const payload = Object.keys(models).map(name => ({
+            name: name,
+            content: models[name].getValue()
+        }));
+
+        try {
+            const response = await fetch('http://localhost:8080/api/compile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const result = await response.text();
+            outputBox.innerText = result;
+        } catch (err) {
+            outputBox.innerText = "Error connecting to backend.";
+        }
+    }
+</script>
+</body>
+</html>
